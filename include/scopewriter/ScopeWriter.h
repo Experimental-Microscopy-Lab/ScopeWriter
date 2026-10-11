@@ -50,6 +50,10 @@ namespace scopewriter
         std::string model;
         std::string serialNumber;
         std::optional<double> offset;
+        // Binning as a number such as "2" or as "2x2". It is written as the OME binning of the
+        // detector settings of every channel.
+        std::string binning;
+        std::optional<double> gain;
     };
 
     using MetadataMap = std::map<std::string, std::string>;
@@ -97,6 +101,8 @@ namespace scopewriter
         double defaultExposureMs{0.0};
         std::uint64_t acquisitionStartTimestampNs{0};
         std::string imageName{"Image"};
+        // Free text about the acquisition, written as the description of every image
+        std::string description;
         std::string creator{"ScopeWriter"};
         std::string uuid;
         DetectorMetadata detector;

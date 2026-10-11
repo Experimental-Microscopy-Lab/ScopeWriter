@@ -734,6 +734,25 @@ namespace scopewriter
             const std::vector<Plane>* planes{nullptr};
         };
 
+        // The OME binning name for a binning given as "2" or "2x2", or empty without one
+        std::string omeBinning(const std::string& binning)
+        {
+            if (binning.empty())
+            {
+                return {};
+            }
+            std::string text;
+            for (const char character : binning)
+            {
+                text += static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+            }
+            if (text == "1" || text == "1x1") return "1x1";
+            if (text == "2" || text == "2x2") return "2x2";
+            if (text == "4" || text == "4x4") return "4x4";
+            if (text == "8" || text == "8x8") return "8x8";
+            return "Other";
+        }
+
         // Build OME XML for the current set of planes. A metadata-only document
         // describes data stored elsewhere, as OME-Zarr does.
         std::string buildOmeXml(const WriterSettings& settings,
@@ -773,7 +792,9 @@ namespace scopewriter
             const bool hasDetector = !settings.detector.manufacturer.empty()
                 || !settings.detector.model.empty()
                 || !settings.detector.serialNumber.empty()
-                || settings.detector.offset.has_value();
+                || settings.detector.offset.has_value()
+                || !settings.detector.binning.empty()
+                || settings.detector.gain.has_value();
             const bool hasLinkedMetadata = !settings.linkedMetadataFile.empty();
             const std::string acquisitionDate = isoTimestamp(
                 settings.acquisitionStartTimestampNs);
@@ -822,6 +843,8 @@ namespace scopewriter
                     << xmlEscape(name) << "\">\n";
                 if (!acquisitionDate.empty())
                     xml << "    <AcquisitionDate>" << acquisitionDate << "</AcquisitionDate>\n";
+                if (!settings.description.empty())
+                    xml << "    <Description>" << xmlEscape(settings.description) << "</Description>\n";
                 if (hasDetector)
                     xml << "    <InstrumentRef ID=\"Instrument:0\"/>\n";
 
@@ -905,7 +928,22 @@ namespace scopewriter
                             | 0xffu;
                         xml << " Color=\"" << static_cast<std::int32_t>(rgba) << "\"";
                     }
-                    xml << " SamplesPerPixel=\"1\"/>\n";
+                    xml << " SamplesPerPixel=\"1\"";
+                    const std::string binning = omeBinning(settings.detector.binning);
+                    if (hasDetector && (!binning.empty() || settings.detector.gain))
+                    {
+                        // The camera settings that the channel was taken with
+                        xml << ">\n        <DetectorSettings ID=\"Detector:0\"";
+                        if (!binning.empty())
+                            xml << " Binning=\"" << binning << "\"";
+                        if (settings.detector.gain)
+                            xml << " Gain=\"" << number(*settings.detector.gain) << "\"";
+                        xml << "/>\n      </Channel>\n";
+                    }
+                    else
+                    {
+                        xml << "/>\n";
+                    }
                 }
 
                 static const std::vector<const Plane*> noPlanes;
@@ -2234,7 +2272,9 @@ namespace scopewriter
                 const bool hasDetector = !m_settings.detector.manufacturer.empty()
                     || !m_settings.detector.model.empty()
                     || !m_settings.detector.serialNumber.empty()
-                    || m_settings.detector.offset.has_value();
+                    || m_settings.detector.offset.has_value()
+                    || !m_settings.detector.binning.empty()
+                    || m_settings.detector.gain.has_value();
                 if (hasDetector)
                 {
                     json << ",\"detector\":{";
@@ -2249,10 +2289,17 @@ namespace scopewriter
                     addString("manufacturer", m_settings.detector.manufacturer);
                     addString("model", m_settings.detector.model);
                     addString("serialNumber", m_settings.detector.serialNumber);
+                    addString("binning", m_settings.detector.binning);
                     if (m_settings.detector.offset)
                     {
                         if (comma) json << ',';
                         json << "\"offset\":" << number(*m_settings.detector.offset);
+                        comma = true;
+                    }
+                    if (m_settings.detector.gain)
+                    {
+                        if (comma) json << ',';
+                        json << "\"gain\":" << number(*m_settings.detector.gain);
                     }
                     json << '}';
                 }
