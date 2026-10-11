@@ -643,6 +643,9 @@ namespace
 
         settings.format = scopewriter::Format::OmeZarr;
         settings.outputPath = root / "channels.ome.zarr";
+        // The stage position is a place in micrometers, so it needs a physical pixel size
+        settings.physicalSizeXUm = 0.5;
+        settings.physicalSizeYUm = 0.5;
         scopewriter::Writer zarrWriter;
         require(zarrWriter.open(settings), zarrWriter.lastError());
         require(zarrWriter.append(frame.data(), frame.size() * sizeof(std::uint16_t), dapi),
@@ -658,6 +661,20 @@ namespace
                 "OME-Zarr OMERO channel metadata is missing");
         require(group.find("\"translation\":[0,0,0,200,100]") != std::string::npos,
                 "OME-Zarr position translation is missing");
+
+        // Without a physical size the axes have no unit to place the image in
+        settings.outputPath = root / "channels-unscaled.ome.zarr";
+        settings.physicalSizeXUm = 0.0;
+        settings.physicalSizeYUm = 0.0;
+        scopewriter::Writer unscaledWriter;
+        require(unscaledWriter.open(settings), unscaledWriter.lastError());
+        require(unscaledWriter.append(frame.data(), frame.size() * sizeof(std::uint16_t), dapi),
+                unscaledWriter.lastError());
+        require(unscaledWriter.append(frame.data(), frame.size() * sizeof(std::uint16_t), fitc),
+                unscaledWriter.lastError());
+        require(unscaledWriter.close(), unscaledWriter.lastError());
+        require(readText(settings.outputPath / "zarr.json").find("\"translation\"") == std::string::npos,
+                "OME-Zarr translation is written without a physical size");
         require(group.find("urn:test:acquisition") != std::string::npos,
                 "OME-Zarr global metadata is missing");
         require(array.find("\"shape\": [1,2,1,4,4]") != std::string::npos,
