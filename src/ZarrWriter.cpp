@@ -269,12 +269,17 @@ namespace scopewriter::internal
                 if (!settings.positions.empty())
                 {
                     const auto& position = settings.positions[static_cast<std::size_t>(positionIndex)];
-                    if (position.xUm || position.yUm || position.zUm)
+                    // The stage position places the image in space, in the unit of the axes.
+                    // An axis without a physical size has no unit to place it in.
+                    const bool placeX = position.xUm && settings.physicalSizeXUm > 0.0;
+                    const bool placeY = position.yUm && settings.physicalSizeYUm > 0.0;
+                    const bool placeZ = position.zUm && settings.physicalSizeZUm > 0.0;
+                    if (placeX || placeY || placeZ)
                     {
                         json << ",{" << "\"type\":\"translation\",\"translation\":[0,0,"
-                             << (position.zUm ? number(*position.zUm) : "0") << ','
-                             << (position.yUm ? number(*position.yUm) : "0") << ','
-                             << (position.xUm ? number(*position.xUm) : "0") << "]}";
+                             << (placeZ ? number(*position.zUm) : "0") << ','
+                             << (placeY ? number(*position.yUm) : "0") << ','
+                             << (placeX ? number(*position.xUm) : "0") << "]}";
                     }
                 }
                 json << "]}";
