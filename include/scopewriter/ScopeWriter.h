@@ -188,6 +188,10 @@ namespace scopewriter
         bool open(const WriterSettings& settings);
         bool append(const void* data, std::size_t byteCount, const FrameMetadata& metadata = {});
         bool flush();
+        // Writes every plane of the configured shape that was not appended as an empty plane, as
+        // the planes skipped between two appended frames are. OME-TIFF and OME-Zarr with a
+        // timeCount only; the other formats keep the frames as appended.
+        bool fillMissingPlanes();
         bool close();
         bool isOpen() const noexcept;
         const std::string& lastError() const noexcept;

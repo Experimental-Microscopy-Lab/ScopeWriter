@@ -1088,6 +1088,7 @@ namespace scopewriter
                                 const FrameMetadata& metadata,
                                 std::string& error) = 0;
             virtual bool flush(std::string& error) = 0;
+            virtual bool fillMissingPlanes(std::string&) { return true; }
             virtual bool close(std::string& error) = 0;
             virtual bool isOpen() const noexcept = 0;
         };
@@ -1563,6 +1564,29 @@ namespace scopewriter
                     return false;
                 }
                 ++nextPlaneIndex;
+                return true;
+            }
+
+            bool fillMissingPlanes(std::string& error) override
+            {
+                std::int64_t capacity = 0;
+                if (!planeCapacity(m_settings, capacity) || capacity < 0)
+                {
+                    return true;
+                }
+                for (int position = 0; position < m_settings.positionCount; ++position)
+                {
+                    auto& nextPlaneIndex = m_nextPlaneIndex[static_cast<std::size_t>(position)];
+                    for (; nextPlaneIndex < capacity; ++nextPlaneIndex)
+                    {
+                        if (!enqueuePlane(nullptr,
+                                          coordinatesForSequenceIndex(m_settings, nextPlaneIndex, position),
+                                          error))
+                        {
+                            return false;
+                        }
+                    }
+                }
                 return true;
             }
 
@@ -2109,7 +2133,6 @@ namespace scopewriter
                 {
                     return false;
                 }
-                series.planes.push_back(Plane{static_cast<int>(series.planes.size()), metadata});
                 series.frameMetadata << frameMetadataJson(metadata) << '\n';
                 if (!series.frameMetadata)
                 {
@@ -2236,7 +2259,34 @@ namespace scopewriter
                 {
                     return false;
                 }
+                // Empty planes were left out of the OME-XML, so a series of empty planes kept
+                // SizeT 1 while its array had the full T
+                series.planes.push_back(Plane{static_cast<int>(series.planes.size()), metadata});
                 ++series.nextPlaneIndex;
+                return true;
+            }
+
+            bool fillMissingPlanes(std::string& error) override
+            {
+                std::int64_t capacity = 0;
+                if (!planeCapacity(m_settings, capacity) || capacity < 0)
+                {
+                    return true;
+                }
+                for (auto& series : m_series)
+                {
+                    while (series.nextPlaneIndex < capacity)
+                    {
+                        if (!appendPlane(series,
+                                         nullptr,
+                                         coordinatesForSequenceIndex(
+                                             m_settings, series.nextPlaneIndex, series.positionIndex),
+                                         error))
+                        {
+                            return false;
+                        }
+                    }
+                }
                 return true;
             }
 
@@ -2505,6 +2555,18 @@ namespace scopewriter
         const bool success = m_impl->backend->close(m_impl->error);
         m_impl->backend.reset();
         return success;
+    }
+
+    // Write the planes the configured shape has and the frames did not reach as empty planes
+    bool Writer::fillMissingPlanes()
+    {
+        if (!m_impl->backend)
+        {
+            m_impl->error = "ScopeWriter is not open";
+            return false;
+        }
+        m_impl->error.clear();
+        return m_impl->backend->fillMissingPlanes(m_impl->error);
     }
 
     // Checkpoint pending output without closing it
