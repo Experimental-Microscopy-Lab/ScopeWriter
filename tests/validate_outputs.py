@@ -1,15 +1,24 @@
 """Validate ScopeWriter output with independent readers of the published formats.
 
-Usage: python validate_outputs.py <directory written by ScopeWriterTests>
+Usage: python validate_outputs.py <directory written by ScopeWriterTests> <bioformats_package.jar>
 
 OME-TIFF is checked against the OME-XML schema with ome-types and read with
 tifffile. OME-Zarr is checked against the OME-NGFF 0.5 models of
 ome-zarr-models and read with zarr. The pixel type tests write the same frames
 in every format, so the arrays read back by the independent readers must match
 each other and the declared OME pixel type.
+
+Every TIFF and OME-TIFF is also opened with Bio-Formats, the reader behind Fiji
+and OMERO. It must pick the expected reader, read every value of the written
+OME-XML back unchanged and return the same pixels as tifffile. The OME-XML of
+multi-position OME-Zarr is checked with the Bio-Formats schema validator.
 """
 
+import datetime
+import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -99,7 +108,15 @@ def validate_ome_zarr_image(path, group, pixels=None):
     return data
 
 
+# Zarr v3 node names should use only these characters, to work on every store
+NODE_NAME = re.compile(r"[A-Za-z0-9._-]+")
+
+
 def validate_ome_zarr(path):
+    names = {part for node in path.rglob("zarr.json") for part in node.parent.relative_to(path).parts}
+    for name in sorted(names):
+        if not NODE_NAME.fullmatch(name) or name.startswith("__"):
+            fail(path, f"Zarr node name {name!r} is outside a-z, A-Z, 0-9, '-', '_', '.'")
     root = zarr.open_group(path, mode="r")
     ome = root.attrs.get("ome", {})
     arrays = []
@@ -150,6 +167,109 @@ def check_pixel_type_outputs(root):
                 fail(stem, f"{label} was read as {data.dtype}, expected {np.dtype(dtype)}")
             elif data.tobytes() != reference.tobytes():
                 fail(stem, f"{label} pixels differ from the binary frames")
+
+
+def tczyx(data, axes):
+    """Reorder an array to T, C, Z, Y, X, adding the axes it does not have.
+
+    The pages of a plain TIFF (axis I in tifffile) are time points in Bio-Formats.
+    """
+    axes = axes.replace("I", "T")
+    for axis in "TCZYX":
+        if axis not in axes:
+            data = data[np.newaxis]
+            axes = axis + axes
+    return data.transpose([axes.index(axis) for axis in "TCZYX"])
+
+
+def written_values(value):
+    """The values ScopeWriter set, without IDs, which a reader may renumber."""
+    if isinstance(value, dict):
+        value = {key: written_values(item) for key, item in value.items() if key != "id"}
+        return {key: item for key, item in value.items() if item not in (None, [], {})}
+    if isinstance(value, list):
+        return [written_values(item) for item in value]
+    if isinstance(value, datetime.datetime) and value.tzinfo is not None:
+        # OME timestamps are UTC. Bio-Formats returns them without the zone.
+        return value.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def compare_written(path, where, written, read):
+    """Every value ScopeWriter wrote must come back unchanged from Bio-Formats."""
+    if isinstance(written, dict):
+        if not isinstance(read, dict):
+            fail(path, f"Bio-Formats lost {where}")
+            return
+        for key, item in written.items():
+            compare_written(path, f"{where}.{key}", item, read.get(key))
+    elif isinstance(written, list):
+        if not isinstance(read, list) or len(read) != len(written):
+            fail(path, f"Bio-Formats read {where} with a different length")
+            return
+        for index, (item, other) in enumerate(zip(written, read)):
+            compare_written(path, f"{where}[{index}]", item, other)
+    elif written != read:
+        fail(path, f"Bio-Formats read {where} as {read!r}, written {written!r}")
+
+
+def check_bioformats(root, jar):
+    """Open every TIFF with Bio-Formats and compare with what tifffile reads."""
+    global checked
+    tiffs = sorted(path for path in root.rglob("*.tif*") if ".zarr" not in path.parts[-2])
+    xmls = sorted(root.rglob("METADATA.ome.xml"))
+    inputs = tiffs + xmls
+    with tempfile.TemporaryDirectory() as temp:
+        out = Path(temp)
+        run = subprocess.run(
+            ["java", "-cp", str(jar), str(Path(__file__).with_name("BioFormatsRead.java")),
+             str(out)] + [str(path) for path in inputs],
+            capture_output=True, text=True)
+        if run.returncode != 0 or run.stdout.strip() or run.stderr.strip():
+            fail(root, f"Bio-Formats failed or warned:\n{run.stdout}{run.stderr}")
+            return
+        for index, path in enumerate(inputs):
+            checked += 1
+            result = out / str(index)
+            if path in xmls:
+                if (result / "valid").read_text() != "true":
+                    fail(path, "Bio-Formats finds the OME-XML invalid")
+                continue
+            lines = (result / "info").read_text().splitlines()
+            reader, series_info = lines[0], [line.split() for line in lines[1:]]
+            ome = path.name.endswith(".ome.tiff")
+            expected = "OME-TIFF" if ome else "Tagged Image File Format"
+            if reader != expected:
+                fail(path, f"Bio-Formats opens it as {reader}, expected {expected}")
+                continue
+            with tifffile.TiffFile(path) as tiff:
+                references = [tczyx(series.asarray(), series.axes) for series in tiff.series]
+                written = written_values(ome_types.from_xml(tiff.ome_metadata).model_dump()) \
+                    if ome else None
+            if len(series_info) != len(references):
+                fail(path, f"Bio-Formats sees {len(series_info)} series, tifffile {len(references)}")
+                continue
+            for number, (info, reference) in enumerate(zip(series_info, references)):
+                size_x, size_y, size_z, size_c, size_t = map(int, info[:5])
+                pixel_type, little_endian, samples = info[5], info[6] == "true", int(info[7])
+                if samples != 1:
+                    fail(path, f"Bio-Formats reads series {number} as {samples} samples per pixel")
+                    continue
+                dtype = np.dtype(OME_TYPES[pixel_type]).newbyteorder("<" if little_endian else ">")
+                if dtype.newbyteorder("=") != reference.dtype.newbyteorder("="):
+                    fail(path, f"Bio-Formats reads series {number} as {pixel_type}, "
+                               f"tifffile as {reference.dtype}")
+                    continue
+                data = np.fromfile(result / f"{number}.raw", dtype=dtype)
+                shape = (size_t, size_c, size_z, size_y, size_x)
+                if data.size != np.prod(shape) or shape != reference.shape:
+                    fail(path, f"Bio-Formats reads series {number} as TCZYX {shape}, "
+                               f"tifffile as {reference.shape}")
+                elif data.astype(reference.dtype).tobytes() != reference.tobytes():
+                    fail(path, f"Bio-Formats reads different pixels in series {number}")
+            if ome:
+                read = ome_types.from_xml((result / "ome.xml").read_text(encoding="utf-8"))
+                compare_written(path, "OME", written, written_values(read.model_dump()))
 
 
 def mean_down(plane):
@@ -211,6 +331,7 @@ def main():
             validate_ome_zarr(path)
     check_pixel_type_outputs(root)
     check_pyramids(root)
+    check_bioformats(root, Path(sys.argv[2]))
     for message in failures:
         print("FAIL", message)
     print(f"{checked} outputs checked, {len(failures)} problems")

@@ -778,8 +778,9 @@ namespace
         settings.significantBits = 8;
         settings.positionCount = 2;
         settings.positions = {
-            scopewriter::PositionMetadata{.name = "Alpha"},
-            scopewriter::PositionMetadata{.name = "Beta"}
+            // Position names are only metadata, so they may hold any character
+            scopewriter::PositionMetadata{.name = "Alpha 1"},
+            scopewriter::PositionMetadata{.name = "Beta/2"}
         };
         std::vector<std::uint8_t> frame(4, 23);
         scopewriter::Writer writer;
@@ -815,8 +816,8 @@ namespace
         {
             require(xml->find("Image:0") != std::string::npos
                         && xml->find("Image:1") != std::string::npos
-                        && xml->find("Image Alpha") != std::string::npos
-                        && xml->find("Image Beta") != std::string::npos,
+                        && xml->find("Image Alpha 1") != std::string::npos
+                        && xml->find("Image Beta/2") != std::string::npos,
                     "Each multi-position TIFF must contain the complete OME image model");
             require(xml->find("FileName=\"positions_p000.ome.tiff\">" + alphaUuid)
                             != std::string::npos
@@ -832,15 +833,15 @@ namespace
         require(zarrWriter.append(frame.data(), frame.size(), alpha), zarrWriter.lastError());
         require(zarrWriter.append(frame.data(), frame.size(), beta), zarrWriter.lastError());
         require(zarrWriter.close(), zarrWriter.lastError());
-        require(std::filesystem::exists(settings.outputPath / "Alpha" / "0" / "zarr.json")
-                    && std::filesystem::exists(settings.outputPath / "Beta" / "0" / "zarr.json")
+        require(std::filesystem::exists(settings.outputPath / "0" / "0" / "zarr.json")
+                    && std::filesystem::exists(settings.outputPath / "1" / "0" / "zarr.json")
                     && std::filesystem::exists(settings.outputPath / "OME" / "zarr.json"),
                 "OME-Zarr bioformats2raw hierarchy is incomplete");
         const std::string rootMetadata = readText(settings.outputPath / "zarr.json");
         const std::string seriesMetadata = readText(settings.outputPath / "OME" / "zarr.json");
         require(rootMetadata.find("\"bioformats2raw.layout\":3") != std::string::npos,
                 "OME-Zarr bioformats2raw layout marker is missing");
-        require(seriesMetadata.find("\"series\":[\"Alpha\",\"Beta\"]")
+        require(seriesMetadata.find("\"series\":[\"0\",\"1\"]")
                     != std::string::npos,
                 "OME-Zarr series list is incorrect");
     }
@@ -877,13 +878,6 @@ namespace
         rejects("unique");
         settings.channels.clear();
         settings.channelCount = 1;
-        settings.positionCount = 2;
-        settings.positions = {
-            scopewriter::PositionMetadata{.name = "Unsafe/Name"},
-            scopewriter::PositionMetadata{.name = "Safe"}
-        };
-        rejects("path components");
-        settings.positionCount = 1;
         settings.positions = {
             scopewriter::PositionMetadata{.name = "Position", .gridRow = 1}
         };

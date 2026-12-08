@@ -36,19 +36,23 @@ round half up) and is listed in `multiscales` with the scale of its level. The d
 writes the full resolution only.
 
 Multi-position OME-Zarr follows the `bioformats2raw.layout` container: one group per
-position and an `OME` group that lists the series and holds `METADATA.ome.xml`.
+position, named by its index, and an `OME` group that lists the series and holds
+`METADATA.ome.xml` with the position names.
 
 ## Validation
 
 `tests/validate_outputs.py` checks the files written by `ScopeWriterTests` with
 independent readers: OME-XML against the OME schema with `ome-types`, OME-Zarr against the
 OME-NGFF 0.5 models of `ome-zarr-models`, and the pixels of every format with `tifffile`
-and `zarr`. CI runs it on every change.
+and `zarr`. Every TIFF and OME-TIFF is also opened with Bio-Formats, the reader behind Fiji
+and OMERO, which must read the same pixels and every written OME-XML value back unchanged.
+CI runs it on every change. Bio-Formats needs Java 11 or newer.
 
 ```bash
 build/ScopeWriterTests outputs
 pip install -r tests/requirements.txt
-python tests/validate_outputs.py outputs
+curl -LO https://downloads.openmicroscopy.org/bio-formats/8.5.0/artifacts/bioformats_package.jar
+python tests/validate_outputs.py outputs bioformats_package.jar
 ```
 
 ## Build

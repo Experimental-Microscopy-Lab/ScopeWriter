@@ -323,26 +323,6 @@ namespace scopewriter
             return metadata;
         }
 
-        std::string seriesName(const WriterSettings& settings, int positionIndex)
-        {
-            if (settings.positionCount == 1)
-            {
-                return {};
-            }
-            if (settings.positions.empty())
-            {
-                return std::to_string(positionIndex);
-            }
-            const auto& position = settings.positions[static_cast<std::size_t>(positionIndex)];
-            std::string name = position.name;
-            if (position.gridRow && position.gridColumn)
-            {
-                name += '_' + std::to_string(*position.gridRow)
-                    + '_' + std::to_string(*position.gridColumn);
-            }
-            return name;
-        }
-
         std::filesystem::path multiTiffRoot(const std::filesystem::path& outputPath)
         {
             std::string name = outputPath.filename().string();
@@ -482,8 +462,6 @@ namespace scopewriter
                 error = "Physical sizes, timing and detector metadata contain an invalid value";
                 return false;
             }
-            std::vector<std::string> seriesNames;
-            seriesNames.reserve(static_cast<std::size_t>(settings.positionCount));
             for (int index = 0; index < settings.positionCount; ++index)
             {
                 if (!settings.positions.empty())
@@ -499,18 +477,6 @@ namespace scopewriter
                         return false;
                     }
                 }
-                const std::string name = seriesName(settings, index);
-                if (settings.positionCount > 1
-                    && (name.empty() || name == "." || name == ".."
-                        || name.find('/') != std::string::npos
-                        || name.find('\\') != std::string::npos
-                        || std::find(seriesNames.begin(), seriesNames.end(), name)
-                            != seriesNames.end()))
-                {
-                    error = "Position series names must be unique path components";
-                    return false;
-                }
-                seriesNames.push_back(name);
             }
             for (const auto& [nameSpace, values] : settings.metadata)
             {
@@ -662,11 +628,12 @@ namespace scopewriter
             {
                 TIFFSetField(tiff, TIFFTAG_COMPRESSION, COMPRESSION_ADOBE_DEFLATE);
                 TIFFSetField(tiff, TIFFTAG_ZIPQUALITY, settings.compressionLevel);
-                TIFFSetField(tiff,
-                             TIFFTAG_PREDICTOR,
-                             pixelInfo.kind == internal::SampleKind::Float
-                                 ? PREDICTOR_FLOATINGPOINT
-                                 : PREDICTOR_HORIZONTAL);
+                // Bio-Formats, and with it Fiji and OMERO, cannot read the floating point
+                // predictor, so float planes are deflated without a predictor.
+                if (pixelInfo.kind != internal::SampleKind::Float)
+                {
+                    TIFFSetField(tiff, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL);
+                }
             }
             else
             {
@@ -2040,7 +2007,11 @@ namespace scopewriter
                 {
                     Series series;
                     series.positionIndex = position;
-                    series.groupName = seriesName(settings, position);
+                    // bioformats2raw names the image groups by series index. Position names
+                    // went into group names before, and Zarr node names should only use
+                    // a-z, A-Z, 0-9, '-', '_' and '.', so a label like "Position 2" broke that.
+                    series.groupName = settings.positionCount == 1 ? std::string{}
+                                                                    : std::to_string(position);
                     seriesNames.push_back(series.groupName);
                     seriesMetadata.push_back(globalMetadata(series));
                     m_series.push_back(std::move(series));
