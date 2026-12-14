@@ -1,14 +1,20 @@
-# ScopeWriter
-
 <p align="center">
   <img src="resources/ScopeWriter_Icon.svg" alt="ScopeWriter logo" width="180">
 </p>
 
-[![Compile Check](https://github.com/Experimental-Microscopy-Lab/ScopeWriter/actions/workflows/windows-ci.yml/badge.svg)](https://github.com/Experimental-Microscopy-Lab/ScopeWriter/actions/workflows/windows-ci.yml)
+<h1 align="center">ScopeWriter</h1>
 
-ScopeWriter is a C++ library that streams microscopy images to OME-TIFF and OME-Zarr, the formats
-of the OME community, so that the files open in Bio-Formats, Fiji, OMERO, napari and other OME
-readers. It also writes plain TIFF and raw binary for tools that do not read OME metadata.
+<p align="center">
+  <a href="https://github.com/Experimental-Microscopy-Lab/ScopeWriter/actions/workflows/windows-ci.yml"><img src="https://github.com/Experimental-Microscopy-Lab/ScopeWriter/actions/workflows/windows-ci.yml/badge.svg" alt="Compile Check"></a>
+  <img src="https://img.shields.io/badge/C%2B%2B-20-blue?style=flat-square" alt="C++20">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-green?style=flat-square" alt="BSD 3-Clause License"></a>
+</p>
+
+**ScopeWriter** is a standalone C++20 library for writing high-throughput microscopy image streams, developed for [ScopeOne](https://github.com/Experimental-Microscopy-Lab/ScopeOne) with no Qt dependency.
+
+ScopeWriter builds on the open standards maintained by the [Open Microscopy Environment (OME)](https://www.openmicroscopy.org/) community, whose work on OME-TIFF and OME-NGFF (OME-Zarr) makes shared bioimaging data possible. We follow those specifications strictly so recordings open reliably in Fiji, Bio-Formats, OMERO, napari, Neuroglancer, and Python analysis tools. It also writes plain TIFF and raw binary for tools that do not read OME metadata.
+
+---
 
 ## Formats
 
@@ -19,11 +25,7 @@ readers. It also writes plain TIFF and raw binary for tools that do not read OME
 | TIFF | Multi-page BigTIFF with per-frame JSON metadata | Deflate or none |
 | Binary | Raw frames with a CSV index | None |
 
-Supports monochrome frames of `UInt8`, `UInt16`, `UInt32`, `Int8`, `Int16`, `Int32`,
-`Float32` and `Float64`, TCZP coordinates, physical metadata, unbounded time series
-and row strides. A zero stride means tightly packed rows; zero `significantBits` uses
-the pixel type width. Frames are written in the byte order of the host, which must be
-little endian.
+Supports monochrome frames of `UInt8`, `UInt16`, `UInt32`, `Int8`, `Int16`, `Int32`, `Float32`, and `Float64`, TCZP coordinates, physical metadata, unbounded time series, and row strides. A zero stride means tightly packed rows; zero `significantBits` uses the pixel type width. Frames are written in host byte order (little endian).
 
 | Pixel type | OME-XML | Zarr V3 | TIFF |
 | --- | --- | --- | --- |
@@ -31,47 +33,16 @@ little endian.
 | `Int8`, `Int16`, `Int32` | `int8`, `int16`, `int32` | same | signed integer |
 | `Float32`, `Float64` | `float`, `double` | `float32`, `float64` | IEEE floating point |
 
-OME-Zarr can store a resolution pyramid, which viewers such as napari and Neuroglancer use to
-show large images quickly. Set `zarrPyramidLevels` to the number of levels, or to 0 to halve the
-image until it fits in one chunk. Each level halves X and Y by averaging 2x2 blocks (integers
-round half up) and is listed in `multiscales` with the scale of its level. The default of 1
-writes the full resolution only.
+- **Resolution pyramids (OME-Zarr):** Set `zarrPyramidLevels` to the desired level count, or to `0` to halve X and Y until the image fits in one chunk. Each level averages 2x2 blocks (integers round half up) and is listed in `multiscales` with its physical scale for fast viewing in napari and Neuroglancer. The default of `1` writes full resolution only.
+- **Multi-position OME-Zarr:** Follows the `bioformats2raw.layout` container specification, with one group per position named by its index and an `OME` group listing the series alongside `METADATA.ome.xml`.
 
-Multi-position OME-Zarr follows the `bioformats2raw.layout` container: one group per
-position, named by its index, and an `OME` group that lists the series and holds
-`METADATA.ome.xml` with the position names.
+---
 
-## Validation
+## Quick Start
 
-`tests/validate_outputs.py` checks the files written by `ScopeWriterTests` with
-independent readers: OME-XML against the OME schema with `ome-types`, OME-Zarr against the
-OME-NGFF 0.5 models of `ome-zarr-models`, and the pixels of every format with `tifffile`
-and `zarr`. Every OME-Zarr is also opened with ome-zarr-py, the reader behind napari, which must
-find the same axes, resolution levels and pixels. Every TIFF and OME-TIFF is also opened with Bio-Formats, the reader behind Fiji
-and OMERO, which must read the same pixels and every written OME-XML value back unchanged.
-CI runs it on every change. Bio-Formats needs Java 11 or newer.
+### CMake integration
 
-```bash
-build/ScopeWriterTests outputs
-pip install -r tests/requirements.txt
-curl -LO https://downloads.openmicroscopy.org/bio-formats/8.5.0/artifacts/bioformats_package.jar
-python tests/validate_outputs.py outputs bioformats_package.jar
-```
-
-## Build
-
-Requires CMake 3.23 or newer and a C++20 compiler. libtiff, zlib, Zstandard, and CRC32C are declared in `vcpkg.json` and installed by vcpkg when the vcpkg toolchain is used.
-
-```powershell
-cmake -S . -B build "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-cmake --build build --config Release
-ctest --test-dir build -C Release --output-on-failure
-cmake --install build --config Release --prefix install
-```
-
-## Use
-
-From source (the parent project must provide the same dependencies, for example by listing them in its own `vcpkg.json`):
+From source (the parent project provides the same dependencies, for example via `vcpkg.json`):
 
 ```cmake
 add_subdirectory(ScopeWriter)
@@ -84,6 +55,8 @@ From an installed package:
 find_package(ScopeWriter CONFIG REQUIRED)
 target_link_libraries(my_application PRIVATE ScopeWriter::ScopeWriter)
 ```
+
+### C++ usage
 
 ```cpp
 #include <scopewriter/ScopeWriter.h>
@@ -107,8 +80,50 @@ if (!writer.close())
 
 See [`ScopeWriter.h`](include/scopewriter/ScopeWriter.h) for the complete API.
 
+---
+
+## Standards Compliance and Validation
+
+To ensure strict compatibility with the wider open-source microscopy ecosystem, CI validates every change with independent readers in [`tests/validate_outputs.py`](tests/validate_outputs.py):
+
+- **OME-XML schema validation:** Verified against the official OME schema using `ome-types`.
+- **OME-Zarr validation:** Checked against the OME-NGFF 0.5 models using `ome-zarr-models`, and opened with `ome-zarr-py` (the reader behind napari) to verify axes, resolution levels, and pixels.
+- **Pixel round-trip verification:** Confirmed across every format with `tifffile` and `zarr`.
+- **Bio-Formats verification:** Every TIFF and OME-TIFF output is opened with Bio-Formats (the reader behind Fiji and OMERO), verifying identical pixel data and unchanged OME-XML metadata (requires Java 11 or newer).
+
+```bash
+build/ScopeWriterTests outputs
+pip install -r tests/requirements.txt
+curl -LO https://downloads.openmicroscopy.org/bio-formats/8.5.0/artifacts/bioformats_package.jar
+python tests/validate_outputs.py outputs bioformats_package.jar
+```
+
+---
+
+## Build
+
+Requires **CMake 3.23+** and a **C++20** compiler. `libtiff`, `zlib`, `zstd`, and `crc32c` are declared in [`vcpkg.json`](vcpkg.json) and installed automatically when using the vcpkg toolchain.
+
+Windows (PowerShell):
+
+```powershell
+cmake -S . -B build "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix install
+```
+
+Linux and macOS:
+
+```bash
+cmake -S . -B build "-DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix install
+```
+
+---
+
 ## License
 
-ScopeWriter uses the BSD 3-Clause License. Bundled dependencies and derived code
-retain their original terms in
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+BSD-3-Clause. See [`LICENSE`](LICENSE) for ScopeWriter and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for bundled dependencies and derived code.
