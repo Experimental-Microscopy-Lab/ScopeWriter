@@ -6,7 +6,9 @@
 
 [![Compile Check](https://github.com/Experimental-Microscopy-Lab/ScopeWriter/actions/workflows/windows-ci.yml/badge.svg)](https://github.com/Experimental-Microscopy-Lab/ScopeWriter/actions/workflows/windows-ci.yml)
 
-ScopeWriter is a C++ library for writing microscopy image streams.
+ScopeWriter is a C++ library that streams microscopy images to OME-TIFF and OME-Zarr, the formats
+of the OME community, so that the files open in Bio-Formats, Fiji, OMERO, napari and other OME
+readers. It also writes plain TIFF and raw binary for tools that do not read OME metadata.
 
 ## Formats
 
@@ -44,7 +46,8 @@ position, named by its index, and an `OME` group that lists the series and holds
 `tests/validate_outputs.py` checks the files written by `ScopeWriterTests` with
 independent readers: OME-XML against the OME schema with `ome-types`, OME-Zarr against the
 OME-NGFF 0.5 models of `ome-zarr-models`, and the pixels of every format with `tifffile`
-and `zarr`. Every TIFF and OME-TIFF is also opened with Bio-Formats, the reader behind Fiji
+and `zarr`. Every OME-Zarr is also opened with ome-zarr-py, the reader behind napari, which must
+find the same axes, resolution levels and pixels. Every TIFF and OME-TIFF is also opened with Bio-Formats, the reader behind Fiji
 and OMERO, which must read the same pixels and every written OME-XML value back unchanged.
 CI runs it on every change. Bio-Formats needs Java 11 or newer.
 

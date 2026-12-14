@@ -4,7 +4,8 @@ Usage: python validate_outputs.py <directory written by ScopeWriterTests> <biofo
 
 OME-TIFF is checked against the OME-XML schema with ome-types and read with
 tifffile. OME-Zarr is checked against the OME-NGFF 0.5 models of
-ome-zarr-models and read with zarr. The pixel type tests write the same frames
+ome-zarr-models and read with zarr and with ome-zarr-py, the reader behind
+napari. The pixel type tests write the same frames
 in every format, so the arrays read back by the independent readers must match
 each other and the declared OME pixel type.
 
@@ -25,6 +26,8 @@ import numpy as np
 import ome_types
 import tifffile
 import zarr
+from ome_zarr.io import parse_url
+from ome_zarr.reader import Reader
 from ome_zarr_models.v05 import Image
 
 OME_TYPES = {
@@ -101,11 +104,30 @@ def validate_ome_zarr_image(path, group, pixels=None):
         if list(array.metadata.dimension_names or []) != names:
             fail(path, f"dimension_names {array.metadata.dimension_names} != axes {names}")
     data = group[multiscale.datasets[0].path][...]
+    check_ome_zarr_py(path, group, multiscale, names)
     if pixels is not None:
         check_pixels(path, pixels,
                      {name.upper(): size for name, size in zip(names, data.shape)},
                      data.dtype)
     return data
+
+
+# ome-zarr-py must find the image with the same axes, levels and pixels as zarr
+def check_ome_zarr_py(path, group, multiscale, names):
+    nodes = [node for node in Reader(parse_url(str(path)))() if node.data]
+    if not nodes:
+        fail(path, "ome-zarr-py finds no image")
+        return
+    node = nodes[0]
+    axes = [axis["name"] for axis in node.metadata.get("axes", [])]
+    if axes != names:
+        fail(path, f"ome-zarr-py axes {axes} != {names}")
+    if len(node.data) != len(multiscale.datasets):
+        fail(path, f"ome-zarr-py reads {len(node.data)} levels, not {len(multiscale.datasets)}")
+        return
+    for level, dataset in zip(node.data, multiscale.datasets):
+        if not np.array_equal(np.asarray(level), group[dataset.path][...]):
+            fail(path, f"ome-zarr-py pixels of level {dataset.path} differ from zarr")
 
 
 # Zarr v3 node names should use only these characters, to work on every store
