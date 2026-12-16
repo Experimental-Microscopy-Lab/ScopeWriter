@@ -743,7 +743,10 @@ namespace scopewriter
                 Series current;
                 current.position = file.position;
                 current.sizeZ = settings.zCount;
-                current.sizeT = !metadataOnly && settings.timeCount > 0 ? settings.timeCount : 1;
+                // SizeT follows the planes written: a run stopped early declared the planned
+                // timeCount, and readers zero-filled the planes that never came. Planes filled by
+                // fillMissingPlanes count as written, so a completed run still reaches timeCount.
+                current.sizeT = 1;
                 current.file = &file;
                 if (file.planes != nullptr)
                 {
