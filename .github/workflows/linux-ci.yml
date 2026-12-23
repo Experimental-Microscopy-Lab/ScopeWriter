@@ -65,7 +65,7 @@ jobs:
 
       # "latest" on the OME download server can point to a release candidate without artifacts
       - name: Download Bio-Formats
-        run: curl -sSfL -o "$RUNNER_TEMP/bioformats_package.jar" https://downloads.openmicroscopy.org/bio-formats/8.5.0/artifacts/bioformats_package.jar
+        run: curl -sSfL -o "$RUNNER_TEMP/bioformats_package.jar" https://github.com/ome/bioformats/releases/download/v8.5.0/bioformats_package.jar
 
       - name: Validate against OME-TIFF, OME-NGFF and Bio-Formats
         run: |
