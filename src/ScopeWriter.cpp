@@ -774,7 +774,8 @@ namespace scopewriter
                 << "<!-- Warning: this comment is an OME-XML metadata block, which contains crucial dimensional parameters and other important metadata. Please edit cautiously. -->\n"
                 << "<OME xmlns=\"http://www.openmicroscopy.org/Schemas/OME/2016-06\""
                 << " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\""
-                << " xsi:schemaLocation=\"http://www.openmicroscopy.org/Schemas/OME/2016-06 http://www.openmicroscopy.org/Schemas/OME/2016-06/ome.xsd\""
+                // Bio-Formats parsed the HTTP redirect page as the schema. Only the XSD URL uses HTTPS.
+                << " xsi:schemaLocation=\"http://www.openmicroscopy.org/Schemas/OME/2016-06 https://www.openmicroscopy.org/Schemas/OME/2016-06/ome.xsd\""
                 << " Creator=\"" << xmlEscape(settings.creator) << "\"";
             if (!rootUuid.empty())
             {
